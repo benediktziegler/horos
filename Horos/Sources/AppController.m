@@ -5802,7 +5802,7 @@ static NSMutableDictionary* _receivingDict = nil;
 /*
  - (NSString *)targetUrlForFeedbackReport
 {
-    NSString *targetUrlFormat = @"http://horosproject.org/crashreport.php?project=%@&version=%@";
+    NSString *targetUrlFormat = @"https://horosproject.org/crashreport.php?project=%@&version=%@";
     NSString *project = [[[NSBundle mainBundle] infoDictionary] valueForKey: @"CFBundleExecutable"];
     NSString *version = [[[NSBundle mainBundle] infoDictionary] valueForKey: @"CFBundleVersion"];
     

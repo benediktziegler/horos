@@ -71,6 +71,8 @@
 + (void) setMenus:(NSMenu*) filtersMenu :(NSMenu*) roisMenu :(NSMenu*) othersMenu :(NSMenu*) dbMenu;
 + (BOOL) isComPACS;
 + (void) installPluginFromPath: (NSString*) path;
+/** SECURITY: YES if the bundle at path carries a valid code signature made with an Apple Developer ID certificate. */
++ (BOOL) isPluginSignedWithDeveloperIDAtPath: (NSString*) path;
 + (NSString*)activePluginsDirectoryPath;
 + (NSString*)inactivePluginsDirectoryPath;
 + (NSString*)userActivePluginsDirectoryPath;

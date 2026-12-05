@@ -716,7 +716,7 @@ storeSCU(T_ASC_Association * assoc, const char *fname)
     DcmDataset *statusDetail = NULL;
 	char outfname[ 4096];
 	
-	sprintf( outfname, "%s/%ld.dcm", [[DicomDatabase activeLocalDatabase] tempDirPathC], seed++);
+	snprintf( outfname, sizeof( outfname), "%s/%ld.dcm", [[DicomDatabase activeLocalDatabase] tempDirPathC], seed++);
 
     OFBool unsuccessfulStoreEncountered = OFTrue; // assumption
 	
@@ -852,8 +852,8 @@ storeSCU(T_ASC_Association * assoc, const char *fname)
     /* prepare the transmission of data */
     bzero((char*)&req, sizeof(req));
     req.MessageID = msgId;
-    strcpy(req.AffectedSOPClassUID, sopClass);
-    strcpy(req.AffectedSOPInstanceUID, sopInstance);
+    strlcpy(req.AffectedSOPClassUID, sopClass, sizeof(req.AffectedSOPClassUID));
+    strlcpy(req.AffectedSOPInstanceUID, sopInstance, sizeof(req.AffectedSOPInstanceUID));
     req.DataSetType = DIMSE_DATASET_PRESENT;
     req.Priority = DIMSE_PRIORITY_LOW;
 

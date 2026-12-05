@@ -81,6 +81,7 @@
 
 +(NSString*)FormatParams:(NSDictionary*)dict;
 +(NSDictionary*)ExtractParams:(NSString*)paramsString;
++(NSString*)sanitizedRequestPath:(NSString*)rawPath;
 
 -(BOOL)requestIsIPhone;
 -(BOOL)requestIsIPad;

@@ -411,7 +411,6 @@ ss
         else if ([parameters objectForKey:@"searchID"])
         {
             *title = NSLocalizedString(@"Search Results", @"Web portal, study list, title");
-            NSMutableString *search = [NSMutableString string];
             NSString *searchString = [NSString stringWithString:[parameters objectForKey:@"searchID"]];
             
             NSArray *components = [searchString componentsSeparatedByString:@" "];
@@ -424,8 +423,8 @@ ss
             
             searchString = [newComponents componentsJoinedByString:@" "];
             
-            [search appendFormat:@"patientID BEGINSWITH[cd] '%@'", searchString]; // [c] is for 'case INsensitive' and [d] is to ignore accents (diacritic)
-            browsePredicate = [NSPredicate predicateWithFormat:search];
+            // SECURITY: never paste user input into the predicate format string
+            browsePredicate = [NSPredicate predicateWithFormat:@"patientID BEGINSWITH[cd] %@", searchString]; // [c] is for 'case INsensitive' and [d] is to ignore accents (diacritic)
             
             if( searchString.length >= 2)
                 [PODFilter setObject: [searchString stringByAppendingString:@"*"] forKey: @"PatientID"];
@@ -433,7 +432,6 @@ ss
         else if ([parameters objectForKey:@"searchAccessionNumber"])
         {
             *title = NSLocalizedString(@"Search Results", @"Web portal, study list, title");
-            NSMutableString *search = [NSMutableString string];
             NSString *searchString = [NSString stringWithString:[parameters objectForKey:@"searchAccessionNumber"]];
             
             NSArray *components = [searchString componentsSeparatedByString:@" "];
@@ -446,8 +444,8 @@ ss
             
             searchString = [newComponents componentsJoinedByString:@" "];
             
-            [search appendFormat:@"accessionNumber BEGINSWITH[cd] '%@'", searchString]; // [c] is for 'case INsensitive' and [d] is to ignore accents (diacritic)
-            browsePredicate = [NSPredicate predicateWithFormat:search];
+            // SECURITY: never paste user input into the predicate format string
+            browsePredicate = [NSPredicate predicateWithFormat:@"accessionNumber BEGINSWITH[cd] %@", searchString]; // [c] is for 'case INsensitive' and [d] is to ignore accents (diacritic)
             
             if( searchString.length >= 2)
                 [PODFilter setObject: [searchString stringByAppendingString:@"*"] forKey: @"AccessionNumber"];

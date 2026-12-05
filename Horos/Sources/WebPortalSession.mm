@@ -98,10 +98,10 @@ NSString* const SessionLastActivityDateKey = @"LastActivityDate"; // NSDate
 	[dictLock lock];
 	
 	NSString* token;
-	double tokend;
-	do { // is this a dumb way to generate tokens?
-		tokend = [NSDate timeIntervalSinceReferenceDate];
-	} while ([[tokensDictionary allKeys] containsObject: token = [[[NSData dataWithBytes:&tokend length:sizeof(double)] md5Digest] hex]]);
+	uint8_t tokend[16];
+	do { // tokens are bearer credentials: they must come from a cryptographically secure source
+		arc4random_buf(tokend, sizeof(tokend));
+	} while ([[tokensDictionary allKeys] containsObject: token = [[[NSData dataWithBytes:tokend length:sizeof(tokend)] md5Digest] hex]]);
 	
 	[tokensDictionary setObject:[NSDate date] forKey:token];
 	
@@ -146,8 +146,9 @@ NSString* const SessionLastActivityDateKey = @"LastActivityDate"; // NSDate
 }
 
 -(NSString*)newChallenge {
-	double challenged = [NSDate timeIntervalSinceReferenceDate];
-	NSString* challenge = [[[NSData dataWithBytes:&challenged length:sizeof(double)] md5Digest] hex];
+	uint8_t challenged[16];
+	arc4random_buf(challenged, sizeof(challenged));
+	NSString* challenge = [[[NSData dataWithBytes:challenged length:sizeof(challenged)] md5Digest] hex];
 	[dict setObject:challenge forKey:SessionChallengeKey];
 	return challenge;
 }
