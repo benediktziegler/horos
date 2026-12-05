@@ -751,10 +751,10 @@ static NSString* DefaultWebPortalDatabasePath = nil;
 	[sessionCreateLock lock];
 	
 	NSString* sid;
-	long sidd;
-	do { // is this a dumb way to generate SIDs?
-		sidd = random();
-	} while ([self sessionForId: sid = [[[NSData dataWithBytes:&sidd length:sizeof(long)] md5Digest] hex]]);
+	uint8_t sidd[16];
+	do { // session ids are bearer credentials: they must come from a cryptographically secure source
+		arc4random_buf(sidd, sizeof(sidd));
+	} while ([self sessionForId: sid = [[[NSData dataWithBytes:sidd length:sizeof(sidd)] md5Digest] hex]]);
 	
     WebPortalSession* session = [self addSession: sid];
     

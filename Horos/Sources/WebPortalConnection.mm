@@ -304,8 +304,55 @@ NSString* const SessionDicomCStorePortKey = @"DicomCStorePort"; // NSNumber (int
 	return [n stringValue];
 }
 
++(NSString*)sanitizedRequestPath:(NSString*)rawPath
+{
+    if (rawPath == nil)
+        return @"/";
+    
+    // drop the query and the fragment, if any
+    NSRange r = [rawPath rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"?#"]];
+    if (r.location != NSNotFound)
+        rawPath = [rawPath substringToIndex:r.location];
+    
+    NSMutableArray* safeComponents = [NSMutableArray array];
+    for (NSString* component in [rawPath componentsSeparatedByString:@"/"])
+    {
+        if (component.length == 0)
+            continue;
+        
+        // decode repeatedly, to catch double-encoded dots and separators (%252e%252e, %2f...)
+        NSString* decoded = component;
+        for (int i = 0; i < 4; i++)
+        {
+            NSString* d = [decoded stringByRemovingPercentEncoding];
+            if (d == nil || [d isEqualToString:decoded])
+                break;
+            decoded = d;
+        }
+        
+        if ([decoded isEqualToString:@"."] || [decoded isEqualToString:@".."])
+            continue;
+        if ([decoded rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"/\\"]].location != NSNotFound)
+            continue;
+        if ([decoded rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location != NSNotFound)
+            continue;
+        
+        [safeComponents addObject:component];
+    }
+    
+    NSString* safePath = [@"/" stringByAppendingString:[safeComponents componentsJoinedByString:@"/"]];
+    if (safeComponents.count && [rawPath hasSuffix:@"/"])
+        safePath = [safePath stringByAppendingString:@"/"];
+    
+    return safePath;
+}
+
 -(BOOL)isPasswordProtected:(NSString*)path
 {
+    // SECURITY: decide on the path only (a query such as "/study?x=.js" must not match the suffix rules below), and on the same sanitized path that is served
+    NSString* rawPath = path;
+    path = [WebPortalConnection sanitizedRequestPath:path];
+    
 	if ([path hasPrefix: @"/wado"]
 	|| [path hasPrefix: @"/images/"]
 	|| [path isEqualToString: @"/"]
@@ -324,7 +371,7 @@ NSString* const SessionDicomCStorePortKey = @"DicomCStorePort"; // NSNumber (int
         
         if ([plugin respondsToSelector:@selector(isPasswordProtected:forConnection:)])
         {
-            NSNumber *v = [plugin performSelector: @selector(isPasswordProtected:forConnection:) withObject: path withObject: self];
+            NSNumber *v = [plugin performSelector: @selector(isPasswordProtected:forConnection:) withObject: rawPath withObject: self];
             
             if( v)
                 return [v boolValue];
@@ -462,17 +509,10 @@ NSString* const SessionDicomCStorePortKey = @"DicomCStorePort"; // NSNumber (int
 	[response.tokens setObject:parameters forKey:@"Request"];
 	
 	// find the name of the requested file
-    NSString *requestedPath = [urlComponenents objectAtIndex:0];
-	// SECURITY: we cannot allow the client to read any file on the hard disk (outside the shared dir), so no ".."
-    //FIXED 20170312: path traversal bug, added extra filtering patterns: https://www.exploit-db.com/exploits/40930/ https://github.com/horosproject/horos/issues/163
-    // TODO: I am convinced the next lines aren't doing what they were supposed to be doing, basically only the last one has any effect since all these lines don't consider the previous changes
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"../" withString:@""];
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"/../" withString:@""];
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"..//" withString:@""];
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"/../" withString:@""];
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"/..//" withString:@""];
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"//.." withString:@""];
-    requestedPath = [[urlComponenents objectAtIndex:0] stringByReplacingOccurrencesOfString:@"//../" withString:@""];
+    // SECURITY: we cannot allow the client to read any file on the hard disk (outside the shared dir).
+    // Every "." and ".." path component is dropped, also when percent-encoded, so the path can never climb out of the served directories.
+    // History: https://www.exploit-db.com/exploits/40930/ https://github.com/horosproject/horos/issues/163
+    NSString *requestedPath = [WebPortalConnection sanitizedRequestPath:[urlComponenents objectAtIndex:0]];
     
     self.requestedPath = requestedPath;
     

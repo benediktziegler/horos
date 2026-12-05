@@ -332,7 +332,8 @@
                 
                 @try
                 {
-                    if( [[url scheme] isEqualToString: @"https"])
+                    // SECURITY: server certificates are validated, unless the hidden default 'WADOAllowInvalidHTTPSCertificates' is set (self-signed PACS)
+                    if( [[url scheme] isEqualToString: @"https"] && [[NSUserDefaults standardUserDefaults] boolForKey: @"WADOAllowInvalidHTTPSCertificates"])
                         [NSURLRequest setAllowsAnyHTTPSCertificate:YES forHost:[url host]];
                 }
                 @catch (NSException *e)

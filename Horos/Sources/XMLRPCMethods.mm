@@ -93,6 +93,17 @@
     
     if( [connection isKindOfClass: [XMLRPCInterfaceConnection class]])
     {
+        // SECURITY: the XML-RPC interface has no authentication and can delete studies or quit the application.
+        // It is only served to this computer, unless the hidden default 'httpXMLRPCServerAllowRemote' is set to YES.
+        NSString* peer = [connection.address description];
+        BOOL isLocal = [peer isEqualToString:@"::1"] || [peer hasPrefix:@"127."] || [peer hasPrefix:@"::ffff:127."];
+        if (!isLocal && ![[NSUserDefaults standardUserDefaults] boolForKey:@"httpXMLRPCServerAllowRemote"])
+        {
+            NSLog(@"--- XML-RPC connection from %@ refused: remote access is disabled (defaults write httpXMLRPCServerAllowRemote -bool YES to allow it)", peer);
+            [connection close];
+            return;
+        }
+        
         XMLRPCInterfaceConnection *xmlrpcConnection = (XMLRPCInterfaceConnection*) connection;
         xmlrpcConnection.dontSpecifyStringType = YES;
         [xmlrpcConnection setDelegate:self];

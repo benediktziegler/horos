@@ -40,6 +40,7 @@
 #import "AppController.h"
 #import "BrowserController.h"
 #import "BLAuthentication.h"
+#import <Security/Security.h>
 #import "PluginManagerController.h"
 #import "Notifications.h"
 #import "NSFileManager+N2.h"
@@ -1287,6 +1288,36 @@ BOOL gPluginsAlertAlreadyDisplayed = NO;
 
 
 #pragma mark Instalation
+
++ (BOOL) isPluginSignedWithDeveloperIDAtPath: (NSString*) path
+{
+    if( path.length == 0)
+        return NO;
+    
+    BOOL valid = NO;
+    SecStaticCodeRef code = NULL;
+    SecRequirementRef requirement = NULL;
+    
+    // Apple's standard "Developer ID Application" requirement
+    OSStatus status = SecRequirementCreateWithString( CFSTR("anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"), kSecCSDefaultFlags, &requirement);
+    
+    if( status == errSecSuccess)
+        status = SecStaticCodeCreateWithPath( (CFURLRef) [NSURL fileURLWithPath: path], kSecCSDefaultFlags, &code);
+    
+    if( status == errSecSuccess && code && requirement)
+    {
+        status = SecStaticCodeCheckValidityWithErrors( code, kSecCSCheckAllArchitectures | kSecCSCheckNestedCode, requirement, NULL);
+        valid = (status == errSecSuccess);
+    }
+    
+    if( !valid)
+        NSLog( @"Plugin signature check failed for %@: %d", path, (int) status);
+    
+    if( code) CFRelease( code);
+    if( requirement) CFRelease( requirement);
+    
+    return valid;
+}
 
 + (void) installPluginFromPath: (NSString*) path
 {

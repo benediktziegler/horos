@@ -983,6 +983,8 @@ static NSHost *currentHost = nil;
 	[defaultValues setObject:@"0" forKey:@"AUTOROUTINGACTIVATED"];
 	[defaultValues setObject:@"0" forKey:@"httpXMLRPCServer"];
 	[defaultValues setObject:@"8080" forKey:@"httpXMLRPCServerPort"];
+	[defaultValues setObject:@"0" forKey:@"WADOAllowInvalidHTTPSCertificates"]; // SECURITY: HTTPS certificates of WADO servers are validated by default
+	[defaultValues setObject:@"0" forKey:@"httpXMLRPCServerAllowRemote"]; // SECURITY: the XML-RPC interface is not authenticated: local connections only by default
 	[defaultValues setObject:@"0" forKey:OsirixWebPortalEnabledDefaultsKey];
 	[defaultValues setObject:@"3333" forKey:OsirixWebPortalPortNumberDefaultsKey];
 	[defaultValues setObject:@"1" forKey:@"StrechWindows"];

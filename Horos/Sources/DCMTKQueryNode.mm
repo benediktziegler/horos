@@ -996,7 +996,8 @@ subOpCallback(void * /*subOpCallbackData*/ ,
     
 	@try
 	{
-		if( [protocol isEqualToString: @"https"])
+		// SECURITY: server certificates are validated, unless the hidden default 'WADOAllowInvalidHTTPSCertificates' is set (self-signed PACS)
+		if( [protocol isEqualToString: @"https"] && [[NSUserDefaults standardUserDefaults] boolForKey: @"WADOAllowInvalidHTTPSCertificates"])
 			[NSURLRequest setAllowsAnyHTTPSCertificate:YES forHost:[[NSURL URLWithString: baseURL] host]];
 	}
 	@catch (NSException *e)

@@ -73,16 +73,10 @@
 	
 	NSTask* makeImageTask = [[[NSTask alloc] init] autorelease];
 
-	[makeImageTask setLaunchPath: @"/bin/sh"];
+	// SECURITY: no shell here, the paths are passed as arguments and never interpreted
+	[makeImageTask setLaunchPath: @"/usr/bin/hdiutil"];
 	
-	imagePath = [imagePath stringByReplacingOccurrencesOfString: @"\"" withString: @"\\\""];
-	directoryPath = [directoryPath stringByReplacingOccurrencesOfString: @"\"" withString: @"\\\""];
-	
-	NSString* cmdString = [NSString stringWithFormat: @"hdiutil create \"%@\" -srcfolder \"%@\"",
-													  imagePath,
-													  directoryPath];
-
-	NSArray *args = [NSArray arrayWithObjects: @"-c", cmdString, nil];
+	NSArray *args = [NSArray arrayWithObjects: @"create", imagePath, @"-srcfolder", directoryPath, nil];
 
 	[makeImageTask setArguments:args];
 	[makeImageTask launch];

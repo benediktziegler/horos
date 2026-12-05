@@ -37,6 +37,7 @@
 
 #define FETCHNUMBER 100
 
+#include <sys/param.h> // MAXPATHLEN
 #import "AsyncSocket.h"
 #import "OsiriXSCPDataHandler.h"
 #import "DicomFile.h"
@@ -1944,7 +1945,13 @@ extern BOOL forkedProcess;
     if( moveArray == nil)
         return EC_IllegalParameter;
     
-    strcpy(imageFileName, [[moveArray objectAtIndex: moveArrayEnumerator] UTF8String]);
+    // SECURITY: every caller passes a char[MAXPATHLEN+1] buffer (dcmqrcbm.mm, dcmqrcbg.mm): never write past it
+    const char *moveObjectPath = [[moveArray objectAtIndex: moveArrayEnumerator] UTF8String];
+    if( moveObjectPath == NULL || strlcpy(imageFileName, moveObjectPath, MAXPATHLEN+1) >= MAXPATHLEN+1)
+    {
+        moveArrayEnumerator++;
+        return EC_IllegalParameter;
+    }
     
 	moveArrayEnumerator++;
 	

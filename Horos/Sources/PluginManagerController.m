@@ -1058,6 +1058,24 @@ NSInteger sortPluginArrayByName(id plugin1, id plugin2, void *context)
         [statusProgressIndicator stopAnimation:self];
         return;
     }
+    
+    // SECURITY: a plugin is code that runs inside Horos. Never install silently a downloaded plugin that is not signed with a valid Developer ID.
+    if( ![PluginManager isPluginSignedWithDeveloperIDAtPath: pluginPath])
+    {
+        NSInteger answer = NSRunCriticalAlertPanel( NSLocalizedString( @"Unsigned plugin", nil),
+                                                    NSLocalizedString( @"The plugin '%@' is not signed with a valid Apple Developer ID, or it was modified after it was signed. Horos cannot verify who made it. Install it only if you trust its origin.", nil),
+                                                    NSLocalizedString( @"Cancel", nil), NSLocalizedString( @"Install Anyway", nil), nil,
+                                                    [pluginPath lastPathComponent]);
+        
+        if( answer != NSAlertAlternateReturn)
+        {
+            [[NSFileManager defaultManager] removeItemAtPath:pluginPath error:NULL];
+            [statusTextField setStringValue:NSLocalizedString(@"Plugin not installed: invalid signature", nil)];
+            [statusProgressIndicator setHidden:YES];
+            [statusProgressIndicator stopAnimation:self];
+            return;
+        }
+    }
 	
 	NSString *oldPath = [PluginManager deletePluginWithName: [pluginPath lastPathComponent]];
 	

@@ -304,6 +304,69 @@ enum Modes {
 
 static NSString* const O2NotEnoughData = @"O2NotEnoughData";
 
+// SECURITY: the sharing protocol opens one connection per request, so a successful PASWD cannot be remembered on the connection.
+// We remember instead, on the server side, which peer addresses gave the right password. The list is emptied when the password changes.
+static NSMutableSet* O2AuthorizedAddresses = nil;
+static NSString* O2AuthorizedForPassword = nil;
+
+static BOOL O2IsAddressAuthorized(NSString* address) {
+    NSString* pswd = NSUserDefaults.bonjourSharingPassword;
+    if (!pswd.length)
+        return YES; // sharing is not password protected
+    if (!address.length)
+        return NO;
+    @synchronized ([BonjourPublisher class]) {
+        if (![O2AuthorizedForPassword isEqualToString:pswd])
+            return NO;
+        return [O2AuthorizedAddresses containsObject:address];
+    }
+}
+
+static void O2AuthorizeAddress(NSString* address) {
+    NSString* pswd = NSUserDefaults.bonjourSharingPassword;
+    if (!pswd.length || !address.length)
+        return;
+    @synchronized ([BonjourPublisher class]) {
+        if (!O2AuthorizedAddresses)
+            O2AuthorizedAddresses = [[NSMutableSet alloc] init];
+        if (![O2AuthorizedForPassword isEqualToString:pswd]) {
+            [O2AuthorizedAddresses removeAllObjects];
+            [O2AuthorizedForPassword release];
+            O2AuthorizedForPassword = [pswd copy];
+        }
+        [O2AuthorizedAddresses addObject:address];
+    }
+}
+
+// SECURITY: a peer may only name files that belong to the shared database: files inside the database folder, or files the database index points to.
+static BOOL O2IsPathShared(NSString* path) {
+    if (!path.length)
+        return NO;
+    
+    NSString* givenPath = path;
+    path = [path stringByStandardizingPath];
+    if (![path isAbsolutePath])
+        return NO;
+    
+    DicomDatabase* database = [DicomDatabase defaultDatabase];
+    for (NSString* dir in [NSArray arrayWithObjects:database.baseDirPath, database.dataBaseDirPath, nil]) {
+        NSString* base = [dir stringByStandardizingPath];
+        if (base.length > 1 && [path hasPrefix:[base stringByAppendingString:@"/"]])
+            return YES;
+    }
+    
+    @try {
+        DicomDatabase* idatabase = [database independentDatabase];
+        NSArray* images = [idatabase objectsForEntity:idatabase.imageEntity predicate:[NSPredicate predicateWithFormat:@"pathString == %@ OR pathString == %@", givenPath, path]]; // images that are linked, not copied, keep their absolute path in pathString
+        if (images.count)
+            return YES;
+    } @catch (NSException* e) {
+        N2LogExceptionWithStackTrace(e);
+    }
+    
+    return NO;
+}
+
 - (void)handleData:(NSMutableData*)data {
     _hdi = 0;
     
@@ -349,6 +412,14 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
             
             if (_mode == NONE)
                 [self close];
+            
+            // SECURITY: when sharing is password protected, only the negotiation commands are served to a peer that has not given the password
+            if (_mode != NONE && _mode != DBVER && _mode != ISPWD && _mode != PASWD && !O2IsAddressAuthorized(_address)) {
+                NSLog(@"Database sharing: request refused, %@ did not give the sharing password", _address);
+                _mode = NONE;
+                [self close];
+                return;
+            }
         }
         
         switch (_mode) {
@@ -388,7 +459,10 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
     } @catch (NSException* e) {
         if ([e.name isEqualToString:O2NotEnoughData])
             return;
-        @throw e;
+        // SECURITY: a malformed request from a peer must never take the application down
+        N2LogExceptionWithStackTrace(e);
+        _mode = NONE;
+        [self close];
     } @finally {
         if (_mode == DONE)
         {
@@ -420,6 +494,8 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
 }
 
 - (void)_requireDataSize:(int)size {
+    if (size < 0)
+        [NSException raise:NSGenericException format:@"invalid data size"];
     if (self.availableSize < size)
         [NSException raise:O2NotEnoughData format:@""];
 }
@@ -454,13 +530,20 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
     [self.readBuffer getBytes:&length length:4];
     length = NSSwapBigIntToHost(length);
     
+    // SECURITY: the length comes from the peer
+    if (length < 0 || length > 16*1024*1024)
+        [NSException raise:NSGenericException format:@"invalid string length"];
+    
     [self _requireDataSize:length+4];
     
     [self readData:4];
     
     NSData* data = [self readData:length];
     
-    return [NSString stringWithUTF8String:data.bytes];
+    // the string may or may not include its terminating zero: never read past the received bytes
+    NSUInteger stringLength = strnlen((const char*)data.bytes, data.length);
+    
+    return [[[NSString alloc] initWithBytes:data.bytes length:stringLength encoding:NSUTF8StringEncoding] autorelease];
 }
 
 - (NSString*)_stackReadString {
@@ -648,6 +731,12 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
     if (!NSUserDefaults.bonjourSharingPassword || [incomingPswd isEqualToString: NSUserDefaults.bonjourSharingPassword])
     {
         val = NSSwapHostIntToBig(1);
+        O2AuthorizeAddress(_address);
+    }
+    else
+    {
+        NSLog(@"Database sharing: wrong password from %@", _address);
+        [NSThread sleepForTimeInterval:1]; // slow down password guessing
     }
     
     [self writeData:[NSMutableData dataWithBytes:&val length:sizeof(int)]];
@@ -806,6 +895,11 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
     {
         NSManagedObject* item = [idatabase objectWithID:objectId]; // [context objectWithID: [[context persistentStoreCoordinator] managedObjectIDForURIRepresentation: [NSURL URLWithString: object]]];
         
+        // SECURITY: the key path comes from the peer: only plain attribute/relationship names, no collection operators
+        NSCharacterSet* notAllowedInKey = [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."] invertedSet];
+        if (!key.length || [key rangeOfCharacterFromSet:notAllowedInKey].location != NSNotFound)
+            [NSException raise:NSGenericException format:@"invalid key"];
+        
         //NSLog(@"URL:%@", object);
         if( item)
         {
@@ -852,7 +946,7 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
             path = [[[DicomDatabase defaultDatabase] baseDirPath] stringByAppendingPathComponent: path];
     }
     
-    NSDictionary *fattrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL];
+    NSDictionary *fattrs = O2IsPathShared(path) ? [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] : nil;
     
     NSData	*content = [[[fattrs objectForKey:NSFileModificationDate] description] dataUsingEncoding: NSUnicodeStringEncoding];
     
@@ -889,7 +983,13 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
             path = [[dbLocation stringByDeletingLastPathComponent] stringByAppendingFormat:@"/DATABASE.noindex/%d/%@", val, path];
         }
         
-        [localPaths addObject: path];
+        if (O2IsPathShared(path))
+            [localPaths addObject: path];
+        else
+        {
+            NSLog(@"Database sharing: DCMSE refused for a file outside of the database: %@", path);
+            [localPaths addObject: @""]; // keep the count, the send will skip it
+        }
         
         [self _unstack]; // the string
     }
@@ -899,7 +999,15 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
         Address = _address;
     }
     
-    NSDictionary *todo = [NSDictionary dictionaryWithObjectsAndKeys: Address, @"Address", TransferSyntax, @"TransferSyntax", Port, @"Port", AETitle, @"AETitle", localPaths, @"Files", nil];
+    NSMutableArray* allowedPaths = [NSMutableArray array];
+    for (NSString* p in localPaths)
+        if (p.length)
+            [allowedPaths addObject:p];
+    
+    if (!Address.length || !AETitle.length || !Port.length || !TransferSyntax.length)
+        [NSException raise:NSGenericException format:@"invalid DCMSE parameters"];
+    
+    NSDictionary *todo = [NSDictionary dictionaryWithObjectsAndKeys: Address, @"Address", TransferSyntax, @"TransferSyntax", Port, @"Port", AETitle, @"AETitle", allowedPaths, @"Files", nil];
     
     [NSThread detachNewThreadSelector:@selector(sendDICOMFilesToOsiriXNode:) toTarget:[[AppController sharedAppController] bonjourPublisher] withObject: todo];
     
@@ -945,7 +1053,13 @@ static NSString* const O2NotEnoughData = @"O2NotEnoughData";
                 }
             }
             
-            [localPaths addObject: path];
+            if (O2IsPathShared(path))
+                [localPaths addObject: path];
+            else
+            {
+                NSLog(@"Database sharing: DICOM refused for a file outside of the database: %@", path);
+                [localPaths addObject: @""]; // keep the count, an empty content is returned
+            }
             
             //				if([[path pathExtension] isEqualToString:@"zip"])
             //				{
